@@ -29,6 +29,7 @@ object BeamIcons {
     val ChevronLeft by lazy { lucide("ChevronLeft", "m15 18-6-6 6-6") }
     val ChevronRight by lazy { lucide("ChevronRight", "m9 18 6-6-6-6") }
     val ChevronDown by lazy { lucide("ChevronDown", "m6 9 6 6 6-6") }
+    val Filter by lazy { lucide("Filter", "M22 3H2l8 9.46V19l4 2v-8.54z") }
     val Search by lazy { lucide("Search", circle(11f, 11f, 7f), "m21 21-4.3-4.3") }
     val Plus by lazy { lucide("Plus", "M5 12h14", "M12 5v14") }
     val Minus by lazy { lucide("Minus", "M5 12h14") }

@@ -164,7 +164,7 @@ private fun HotspotCustomerSheet(vm: HotspotCustomersViewModel, c: HotspotCustom
             )
             rows.forEachIndexed { i, (l, v) -> InfoRow(l, v, showDivider = i < rows.lastIndex) }
         }
-        SecondaryButton("Call", { context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${c.phone}"))) }, bold = true)
+        SecondaryButton("Call", { context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${com.helper.beamnetworks.util.dialablePhone(c.phone)}"))) }, bold = true)
         SecondaryButton(if (vm.busy == "resend") "Sending…" else "Text login / access code", { vm.resend(c) }, bold = true)
         if (c.status == "active") {
             SecondaryButton(if (vm.busy == "status") "…" else "Suspend", { vm.suspend(c, onClose) }, textColor = BeamColors.Danger, bold = true)

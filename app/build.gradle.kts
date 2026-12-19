@@ -22,8 +22,8 @@ android {
         applicationId = "com.helper.beamnetworks"
         minSdk = 29
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"https://billing.beamnetworks.co.ke/api/v1/\"")

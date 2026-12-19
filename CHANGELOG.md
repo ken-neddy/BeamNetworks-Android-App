@@ -5,6 +5,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6] - 2026-12-19
+
+### Added
+
+- **Offline filters.** The customer list has two new filters: **Offline** (everyone not connected right now) and **Active & offline** (paid-up customers who are not connected, the ones worth a call). {2026-12-18 21:41}
+- **More customer filters.** A new filter button next to the search box opens a sheet to narrow the customer list by connection (online or offline), account status, balance (owing, in credit, settled), plan, network, how long a customer has been offline, and whether they have a map pin. You can also sort by name, most owed, most credit, last seen or longest offline. The button turns red and shows how many filters are on, and "Clear filters" resets them. The tabs are shortcuts that set these filters, and none is highlighted when you mix your own. {2026-12-19 07:56}
+- **Customer logs.** A new Logs tab on every customer is their full history in one timeline, newest first: payments received, M-Pesa prompts and failed payments, going offline and coming back online, suspensions, reactivations, pauses and extensions, every SMS and email sent to them (with delivery status and any error), invoices, credits and support tickets. Filter it by type, and tap Show more for older entries. {2026-12-19 07:58}
+- **Activity logs page.** A new Activity logs page in the side menu shows everything happening across the whole system in one timeline: customers going online and offline, suspensions and other account changes, payments (including M-Pesa prompts and failed payments), SMS and email sent, invoices, tickets, network alerts and announcements. Search by customer, phone, receipt or text; filter by period (last hour to 30 days), by type, and by problems only (failed payments or messages, offline, suspended, overdue invoices, urgent tickets, open alerts); sort newest or oldest first; and load older entries. {2026-12-19 08:11}
+- **Log details pop-up.** Tap any log entry, on the Activity logs page or a customer's Logs tab, to see everything about it in a pop-up (amounts, receipts, phone numbers, delivery status and errors, the full message text), copy it, or open the customer it is about. {2026-12-19 08:11}
+- **Message customers.** A new Message button next to Call on a customer opens a page to text them. It has quick messages (payment reminder, service restored, technician visit and more) and sends through Beam's own SMS system, so it appears in the SMS & email log and on the customer's Logs tab. {2026-12-19 08:11}
+- **Copy PPPoE login.** The PPPoE username and password rows on a customer now have a Copy button. The password stays hidden until you tap it. {2026-12-18 21:41}
+- **Customer location.** A new Location tab on every customer shows their map pin, the full address and landmark, with buttons for directions, Open in Maps and Copy location. {2026-12-18 21:41}
+- **Exact location picker.** Setting a location no longer asks you to find the spot on the map yourself. The app finds your exact GPS position, zooms right in, shows how accurate it is and asks you to confirm. If the fix is a few metres out, tap the map to move the pin. The Location tab has a Set exact location button, and the same picker is used when adding a customer or a job. {2026-12-19 07:49}
+- **Usage time ranges.** The Usage tab has a Time range menu from the last 10 minutes up to the last 30 days. Ranges up to 24 hours are estimated from the customer's sessions and refresh every minute. {2026-12-18 21:41}
+- **Tap a usage bar.** Tapping a bar shows its time, data used, download and upload, share of the total, average speed, sessions, time connected and IP address. {2026-12-18 21:41}
+- **Prompt M-Pesa from the app.** A green Prompt M-Pesa button on a customer opens a page with the amount (fixed, it can't be edited) and the phone number to prompt (editable). A menu lists every number the customer has paid from, including payments made on the web portal and pay link, and numbers you prompt are remembered. The page shows when the customer has paid. {2026-12-18 21:41}
+
+### Removed
+
+- **Map menu item.** The separate "Map" entry in the side menu (under Stock & tools, now just Stock) is gone. It only opened a bare location picker. Customer locations are set from a customer's Location tab, and the Customer map is still under Network. {2026-12-19 08:06}
+
+### Fixed
+
+- **Calling customers.** Numbers stored as 254… are now dialled as +254…, so the call works in dialler apps that rejected them. This applies to customers, jobs, tickets and hotspot customers. {2026-12-18 21:41}
+
 ## [1.5] - 2026-10-26
 
 ### Added
@@ -88,6 +113,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Bigger logo on the sign-in screen.** The logo is zoomed in so the mark fills its frame instead of floating in white space. {2026-10-25 20:41}
 - **Bigger home-screen icon.** The Beam logo now fills the app icon instead of sitting small in a lot of white space, and adapts to round and squircle icon shapes. {2026-10-25 20:43}
 - **Sign-in background.** The sign-in screen now has the same heavily blurred blue and orange network graphic as the Beam billing website sign-in page, scaled evenly to fit any screen size without stretching. The graphic itself stays still; six green dots travel along its lines from dot to dot, and each dot flashes green when one arrives. The green dots never leave the screen: where a line runs off the edge, the dot turns back at the edge. {2026-10-25 20:59}
+
+### Removed
+
+- **Map menu item.** The separate "Map" entry in the side menu (under Stock & tools, now just Stock) is gone. It only opened a bare location picker. Customer locations are set from a customer's Location tab, and the Customer map is still under Network. {2026-12-19 08:06}
 
 ### Fixed
 

@@ -59,6 +59,7 @@ class AppContainer(private val context: Context) {
     val expenses = ExpenseRepository(scope)
     val issues = IssueRepository(scope)
     val callerDirectory = CallerDirectory(context)
+    val payerPhones = PayerPhones(context)
     val notificationSettings = NotificationSettings(context)
     val notificationFeed = NotificationFeed(context)
     val notifier = Notifier(context)
@@ -122,6 +123,7 @@ class AppContainer(private val context: Context) {
 
     private fun clearData() {
         callerDirectory.clear()
+        payerPhones.clear()
         notificationFeed.clear()
         notificationChecker.reset()
         customers.customers.reset()

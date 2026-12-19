@@ -15,6 +15,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object HomeRoute
 @Serializable data class CustomersRoute(val filter: String? = null)
 @Serializable data class CustomerDetailRoute(val id: Int)
+@Serializable data class MpesaPromptRoute(val id: Int)
+@Serializable data class MessageRoute(val id: Int)
+@Serializable data object ActivityLogRoute
 @Serializable data class InstallsRoute(val segment: String? = null)
 @Serializable data class InstallDetailRoute(val installationId: Int)
 @Serializable data class TicketsRoute(val segment: String? = null)

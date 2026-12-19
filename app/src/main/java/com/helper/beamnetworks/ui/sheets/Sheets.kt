@@ -252,7 +252,7 @@ private fun NewCustomerFields(vm: SheetViewModel) {
         style = BeamType.Meta,
     )
     FormField(
-        "Map pin", d.location, { v -> vm.edit { copy(location = v) } }, placeholder = "Tap the pin to choose on the map",
+        "Map pin", d.location, { v -> vm.edit { copy(location = v) } }, placeholder = "Tap the pin to use your exact location",
         trailingIcon = BeamIcons.MapPin, trailingLabel = "Pick on map", onTrailing = { vm.openPicker(Picker.Map) },
     )
     TwoColumns(

@@ -104,6 +104,34 @@ fun formatLegacyDate(date: LocalDate): String = date.format(legacyDate)
 fun isoOffset(date: LocalDate, hour: Int, minute: Int): String =
     LocalDateTime.of(date, java.time.LocalTime.of(hour, minute)).atZone(zone).toOffsetDateTime().toString()
 
+/**
+ * A Kenyan mobile number as 254XXXXXXXXX (what M-Pesa expects), or null when [phone] isn't one.
+ * Accepts 07…/01…, 7…/1…, 254… and +254… with any spaces or dashes; masked or hashed numbers
+ * (as Safaricom sends for paybill deposits) are rejected.
+ */
+fun mpesaPhone(phone: String?): String? {
+    if (phone.isNullOrBlank() || phone.any { it == '*' || it.isLetter() }) return null
+    val local = normalizePhone(phone)
+    return if (local.length == 9 && (local[0] == '7' || local[0] == '1')) "254$local" else null
+}
+
+/**
+ * A number the phone's dialler accepts. Kenyan numbers stored as 254… get a leading +
+ * (many dialers treat a bare 254… as a local number); anything else is left as typed.
+ */
+fun dialablePhone(phone: String): String {
+    val trimmed = phone.trim()
+    mpesaPhone(trimmed)?.let { if (!trimmed.startsWith("0")) return "+$it" }
+    val digits = trimmed.filter { it.isDigit() }
+    return if (digits.startsWith("254") && !trimmed.startsWith("+")) "+$digits" else trimmed
+}
+
+/** "0712 345 678" for a Kenyan mobile number, otherwise [phone] unchanged. */
+fun displayPhone(phone: String): String {
+    val local = mpesaPhone(phone)?.drop(3) ?: return phone
+    return "0${local.take(3)} ${local.substring(3, 6)} ${local.substring(6)}"
+}
+
 /** Kenyan numbers: makes 07…, +254… and 254… comparable. */
 fun normalizePhone(phone: String): String {
     val digits = phone.filter { it.isDigit() }

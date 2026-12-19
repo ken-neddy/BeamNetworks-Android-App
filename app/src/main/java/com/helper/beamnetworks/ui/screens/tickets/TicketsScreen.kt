@@ -161,7 +161,7 @@ fun TicketsScreen(segmentKey: String?, onRaise: () -> Unit, onOpen: (Int) -> Uni
                     onResolve = { vm.resolve(row.ticket) },
                     onCall = {
                         val phone = row.phone
-                        if (phone == null) vm.noPhone() else context.startActivity(Intent(Intent.ACTION_DIAL, "tel:$phone".toUri()))
+                        if (phone == null) vm.noPhone() else context.startActivity(Intent(Intent.ACTION_DIAL, "tel:${com.helper.beamnetworks.util.dialablePhone(phone)}".toUri()))
                     },
                 )
             }

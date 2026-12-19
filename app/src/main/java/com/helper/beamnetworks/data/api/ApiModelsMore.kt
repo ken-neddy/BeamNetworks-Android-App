@@ -80,6 +80,29 @@ data class WalletDto(val balance: String? = null, val transactions: List<JsonObj
 @Serializable
 data class PayLinkDto(val link: String = "")
 
+/** `GET pay/{token}/`: what the customer's pay page shows. */
+@Serializable
+data class PayPageDto(
+    @SerialName("customer_name") val customerName: String? = null,
+    val status: String? = null,
+    @SerialName("due_balance") val dueBalance: String? = null,
+    @SerialName("credit_balance") val creditBalance: String? = null,
+    val settled: Boolean = false,
+    @SerialName("can_pay") val canPay: Boolean = true,
+    @SerialName("suggested_amount") val suggestedAmount: String? = null,
+    @SerialName("plan_name") val planName: String? = null,
+    @SerialName("plan_cycle") val planCycle: String? = null,
+)
+
+@Serializable
+data class PayInitiateRequest(val amount: String, val phone: String)
+
+@Serializable
+data class PayInitiateResponse(@SerialName("checkout_request_id") val checkoutRequestId: String? = null, val detail: String? = null)
+
+@Serializable
+data class PayStatusDto(val status: String = "", val paid: Boolean = false, val amount: String? = null)
+
 @Serializable
 data class ChangePlanRequest(val plan: Int)
 
@@ -96,6 +119,7 @@ data class SessionDto(
     @SerialName("nas_id") val nasId: String? = null,
     val status: String = "",
     @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("stopped_at") val stoppedAt: String? = null,
     @SerialName("bytes_in") val bytesIn: Long = 0,
     @SerialName("bytes_out") val bytesOut: Long = 0,
     @SerialName("duration_seconds") val durationSeconds: Long = 0,

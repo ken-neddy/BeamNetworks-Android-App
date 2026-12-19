@@ -36,6 +36,9 @@ import com.helper.beamnetworks.ui.navigation.AccountRoute
 import com.helper.beamnetworks.ui.navigation.AccountsRoute
 import com.helper.beamnetworks.ui.navigation.CallLogRoute
 import com.helper.beamnetworks.ui.navigation.CustomerDetailRoute
+import com.helper.beamnetworks.ui.navigation.MpesaPromptRoute
+import com.helper.beamnetworks.ui.navigation.MessageRoute
+import com.helper.beamnetworks.ui.navigation.ActivityLogRoute
 import com.helper.beamnetworks.ui.navigation.CustomersRoute
 import com.helper.beamnetworks.ui.navigation.HomeRoute
 import com.helper.beamnetworks.ui.navigation.InstallDetailRoute
@@ -51,6 +54,9 @@ import com.helper.beamnetworks.ui.screens.account.ProfileScreen
 import com.helper.beamnetworks.ui.screens.account.AccountsScreen
 import com.helper.beamnetworks.ui.screens.account.StockScreen
 import com.helper.beamnetworks.ui.screens.customers.CustomerDetailScreen
+import com.helper.beamnetworks.ui.screens.customers.MpesaPromptScreen
+import com.helper.beamnetworks.ui.screens.customers.MessageScreen
+import com.helper.beamnetworks.ui.screens.customers.ActivityLogScreen
 import com.helper.beamnetworks.ui.screens.customers.CustomersScreen
 import com.helper.beamnetworks.ui.screens.home.HomeScreen
 import com.helper.beamnetworks.ui.screens.installs.InstallDetailScreen
@@ -140,7 +146,7 @@ private fun BeamShell(app: AppContainer) {
 
     val isPicker = destination.isAny(CallLogRoute::class, MapRoute::class)
     // Detail screens get a back button; everything reachable from the menu gets the menu button
-    val isSub = destination.isAny(CustomerDetailRoute::class, InstallDetailRoute::class, TicketDetailRoute::class, NotificationSettingsRoute::class)
+    val isSub = destination.isAny(CustomerDetailRoute::class, MpesaPromptRoute::class, MessageRoute::class, InstallDetailRoute::class, TicketDetailRoute::class, NotificationSettingsRoute::class)
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val context = LocalContext.current
     val session by app.sessions.session.collectAsStateWithLifecycle()
@@ -191,14 +197,14 @@ private fun BeamShell(app: AppContainer) {
         MenuSection("Messages", listOf(
             MenuItem(BeamIcons.Send, Tones.Purple, "Announcements", destination.isAny(AnnouncementsRoute::class)) { menuGo(AnnouncementsRoute) },
             MenuItem(BeamIcons.MessageSquare, Tones.Teal, "SMS & email log", destination.isAny(SmsLogRoute::class)) { menuGo(SmsLogRoute) },
+            MenuItem(BeamIcons.Clock, Tones.Blue, "Activity logs", destination.isAny(ActivityLogRoute::class)) { menuGo(ActivityLogRoute) },
             MenuItem(BeamIcons.Phone, Tones.Teal, "Call log") { menuGo(CallLogRoute) },
         )),
-        MenuSection("Stock & tools", listOf(
+        MenuSection("Stock", listOf(
             MenuItem(
                 BeamIcons.Package, Tones.Blue, "Stock", destination.isAny(StockRoute::class),
                 badge = lowStock.takeIf { it > 0 }?.let { "$it low" }, badgeTone = Tones.Orange,
             ) { menuGo(StockRoute) },
-            MenuItem(BeamIcons.MapPin, Tones.Red, "Map") { menuGo(MapRoute) },
         )),
         MenuSection("Account", listOf(
             MenuItem(BeamIcons.Settings, Tones.Neutral, "Settings", destination.isAny(SettingsRoute::class)) { menuGo(SettingsRoute) },
@@ -210,7 +216,7 @@ private fun BeamShell(app: AppContainer) {
     )
     val tab = when {
         destination.isAny(HomeRoute::class) -> BottomTab.Home
-        destination.isAny(CustomersRoute::class, CustomerDetailRoute::class) -> BottomTab.Customers
+        destination.isAny(CustomersRoute::class, CustomerDetailRoute::class, MpesaPromptRoute::class, MessageRoute::class) -> BottomTab.Customers
         destination.isAny(InstallsRoute::class, InstallDetailRoute::class) -> BottomTab.Installs
         destination.isAny(TicketsRoute::class, TicketDetailRoute::class) -> BottomTab.Tickets
         else -> null
@@ -293,8 +299,14 @@ private fun BeamShell(app: AppContainer) {
                         onRecordPayment = { sheets.open(SheetType.Payment(it)) },
                         onRestore = { sheets.open(SheetType.Extend(it)) },
                         onRaiseTicket = { sheets.open(SheetType.Ticket(it)) },
+                        onPromptMpesa = { nav.navigate(MpesaPromptRoute(it)) },
+                        onPickLocation = { nav.navigate(MapRoute) },
+                        onMessage = { nav.navigate(MessageRoute(it)) },
                     )
                 }
+                composable<MpesaPromptRoute> { MpesaPromptScreen(onDone = { nav.popBackStack() }) }
+                composable<MessageRoute> { MessageScreen(onDone = { nav.popBackStack() }) }
+                composable<ActivityLogRoute> { ActivityLogScreen { nav.navigate(CustomerDetailRoute(it)) } }
                 composable<InstallsRoute> { backStack ->
                     InstallsScreen(
                         segmentKey = backStack.toRoute<InstallsRoute>().segment,
@@ -399,6 +411,9 @@ private fun titleFor(destination: NavDestination?): String = when {
     destination.isAny(HomeRoute::class) -> "Dashboard"
     destination.isAny(CustomersRoute::class) -> "Customers"
     destination.isAny(CustomerDetailRoute::class) -> "Customer details"
+    destination.isAny(MpesaPromptRoute::class) -> "Prompt M-Pesa"
+    destination.isAny(MessageRoute::class) -> "Message customer"
+    destination.isAny(ActivityLogRoute::class) -> "Activity logs"
     destination.isAny(InstallsRoute::class) -> "Jobs"
     destination.isAny(InstallDetailRoute::class) -> "Job"
     destination.isAny(TicketsRoute::class) -> "Tickets"

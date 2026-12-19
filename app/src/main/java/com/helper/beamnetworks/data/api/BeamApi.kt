@@ -124,6 +124,10 @@ interface BeamApi {
     @GET("monitoring/alerts/")
     suspend fun monitoringAlerts(@Query("state") state: String = "open", @Query("page_size") pageSize: Int = 100): Page<MonitoringAlertDto>
 
+    /** Alerts in every state, newest first, for the activity log. */
+    @GET("monitoring/alerts/")
+    suspend fun alertHistory(@Query("page") page: Int = 1, @Query("page_size") pageSize: Int = 100): Page<MonitoringAlertDto>
+
     @POST("monitoring/alerts/{id}/acknowledge/")
     suspend fun acknowledgeAlert(@Path("id") id: Int, @Body body: NoteRequest = NoteRequest()): MonitoringAlertDto
 
@@ -145,6 +149,7 @@ interface BeamApi {
         @Query("event_type") eventTypes: String? = null,
         @Query("customer") customer: Int? = null,
         @Query("page_size") pageSize: Int = 100,
+        @Query("page") page: Int = 1,
     ): ActivityPage
 
     @GET("tenants/account-status/")
@@ -186,6 +191,20 @@ interface BeamApi {
 
     @GET("sessions/pppoe/")
     suspend fun sessions(@Query("status") status: String = "active", @Query("customer") customer: Int? = null): List<SessionDto>
+
+    /** Every session (active and ended) for one customer: the source of the sub-day usage chart. */
+    @GET("sessions/pppoe/")
+    suspend fun sessionHistory(@Query("customer") customer: Int): List<SessionDto>
+
+    // ---- M-Pesa prompt through the customer's pay link (API.md §28.1) ----
+    @GET("pay/{token}/")
+    suspend fun payPage(@Path("token") token: String): PayPageDto
+
+    @POST("pay/{token}/initiate/")
+    suspend fun initiatePayment(@Path("token") token: String, @Body body: PayInitiateRequest): PayInitiateResponse
+
+    @GET("pay/{token}/status/")
+    suspend fun payStatus(@Path("token") token: String, @Query("checkout_request_id") checkoutRequestId: String): PayStatusDto
 
     @POST("sessions/pppoe/{id}/disconnect/")
     suspend fun disconnectSession(@Path("id") id: Int, @Body body: NoteRequest = NoteRequest()): DisconnectResponse
@@ -293,7 +312,7 @@ interface BeamApi {
     suspend fun compensate(@Body body: CompensateRequest): CompensateResponse
 
     @GET("communications/announcements/")
-    suspend fun announcements(@Query("page_size") pageSize: Int = 30): Page<AnnouncementDto>
+    suspend fun announcements(@Query("page") page: Int = 1, @Query("page_size") pageSize: Int = 30): Page<AnnouncementDto>
 
     @POST("communications/announcements/")
     suspend fun sendAnnouncement(@Body body: AnnouncementCreate): AnnouncementDto

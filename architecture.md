@@ -72,7 +72,7 @@ equivalent. The old Firebase installs/tickets/stock are intentionally not shown 
 | `ui/screens/*` | One folder per area: `home`, `customers`, `installs` (field jobs), `tickets`, `account` (profile, stock, income & expenses, money tools), `registers` (payments, invoices, SMS log, hotspot, settings), `notifications` (feed, notification settings, network status/tools), `login`, `setup` (phone setup, update prompt) |
 | `ui/sheets/` | `SheetViewModel` + `Sheets.kt`: every bottom-sheet form (create customer/job/ticket/payment/expense/product, complete job, extend) |
 | root files | Caller ID (`CallReceiver`, `CallerIdPopup`), `CallLog*` and `MapScreen` pickers, `InstallationReminderWorker` |
-| `util/` | Formatting, phone/amount parsing, `Mpesa.kt` (parses a pasted M-Pesa message) |
+| `util/` | Formatting, phone/amount parsing (`normalizePhone`, `mpesaPhone`, `dialablePhone`), `Mpesa.kt` (parses a pasted M-Pesa message), `Usage.kt` (usage ranges and bar bucketing, unit-tested) |
 
 ## 4. Start-up and dependency injection
 
@@ -110,6 +110,14 @@ without a `Router:` line is treated as plain notes (jobs made on the website).
 (`FirebaseRepositories.kt`). Expenses store item, amount (string), date (`dd/MM/yyyy`),
 category, shop ("paid to") and notes.
 
+**Customer list filters.** `CustomerFilters` (pure, unit-tested) describes every filter and sort; the tabs are `CustomerFilter` presets of it, `CustomersViewModel` holds one `CustomerFilters` state and derives the highlighted tab by matching it. The filter button opens a bottom sheet (`FilterSheet`) that edits the same state; plan and network options come from the loaded customers.
+
+**Activity logs and messages.** `ActivityLogScreen` (route `ActivityLogRoute`, drawer › Messages) merges every log source for the whole system with `CustomerLogs.build`: `customers/activity-log/`, payment records, `notification-logs`, invoices, tickets, `monitoring/alerts/` (all states) and announcements, paged 100 at a time; `LogFilters` (period, kinds, problems only, search, order) is pure and unit-tested. `LogDetailDialog` is the tap-through pop-up shared with the customer Logs tab. `MessageScreen` (route `MessageRoute`, Message button on a customer) sends one customer an SMS by creating an announcement with `target=one`, `customer_identity` and channels `["sms"]`, so it goes through Beam's SMS system and shows in the SMS log.
+
+**Customer detail extras.** The detail screen has Overview, Activity, Logs, Billing, Usage and Location tabs. Logs (`CustomerLog.kt`, `CustomerLogs.build`, unit-tested) merges the activity feed, payment records, `notification-logs` (searched by name, then matched on `pppoe_customer`), invoices, credit notes and the customer's tickets into one newest-first timeline; each source loads on its own so one failure only shows a note. Usage (`UsageChart.kt`) offers ranges from 10 minutes to 30 days: up to 24 hours is estimated from `GET sessions/pppoe/?customer=` (each session's bytes spread evenly over its lifetime), 3 days and up uses the daily `customers/pppoe/{id}/usage/` series. Location (`CustomerLocation.kt`) shows the customer's pin on an osmdroid map. Its Set exact location button opens `MapScreen` (route `MapRoute`), which gets the phone's best GPS fix with the fused location provider (high accuracy, stops at about 10 m or after 20 s), zooms to it, and returns `lat,lng` as `picked_location` on the previous entry's saved state; the detail view model saves it with `PATCH customers/pppoe/{id}/` (`latitude`, `longitude`). The add-customer and job sheets use the same picker. All Call buttons go through `dialablePhone` (254… becomes +254…).
+
+**M-Pesa prompt.** `MpesaPromptScreen` (route `MpesaPromptRoute`) reads the customer's pay link (`customers/pppoe/{id}/pay-link/`), loads the pay page (`pay/{token}/`, the amount is its `suggested_amount` and is not editable), sends the STK push with `pay/{token}/initiate/` and polls `pay/{token}/status/`. Phone numbers the customer has paid from (payment records' `mpesa_phone`, plus numbers prompted from the app) are kept per customer on the phone by `PayerPhones` (SharedPreferences, cleared on sign-out).
+
 **Caller directory.** `CallerDirectory` is a JSON file of customers/jobs used to identify a
 caller offline; the daily worker and a refresh refill it.
 
@@ -121,7 +129,7 @@ Tickets) plus the centre create button. `goToTab` switches tabs with state save/
 Home tab pops back to the start destination.
 
 **Routes** (`ui/navigation/Routes.kt`): `HomeRoute`, `CustomersRoute(filter)`,
-`CustomerDetailRoute`, `InstallsRoute`, `InstallDetailRoute`, `TicketsRoute`,
+`CustomerDetailRoute`, `MpesaPromptRoute`, `InstallsRoute`, `InstallDetailRoute`, `TicketsRoute`,
 `TicketDetailRoute`, `AccountRoute` (the **Profile** page), `StockRoute`, `AccountsRoute`
 (income & expenses), `NotificationsRoute`, `NotificationSettingsRoute`, `NetworkRoute`,
 `CallLogRoute` and `MapRoute` (pickers), plus register routes (payments, invoices, SMS log,
@@ -138,7 +146,7 @@ sheet, the picker writes its result into the previous back-stack entry's `SavedS
 **Profile** (`ProfileScreen`): the avatar opens only the signed-in user's profile: name, email,
 phone, role, business; edit name/phone (`PATCH customers/staff/{id}/`), change password
 (`auth/tenant/change-password/`, which returns fresh tokens), and sign out. Everything else
-(network, stock, accounts, sessions, call log, map, settings, app alerts, caller ID) is in the
+(network, stock, accounts, sessions, call log, customer map, settings, app alerts, caller ID) is in the
 drawer or Settings.
 
 **Design system.** `ui/components` and `ui/theme` hold the reusable pieces (cards, list rows,
@@ -190,7 +198,7 @@ pill tabs, form fields, sheets, badges, toasts). Screens use these rather than r
 ## 9. Testing
 
 Unit tests (`app/src/test/java/com/helper/beamnetworks`): `NotificationRulesTest`,
-`CallerDirectoryTest`, `FormatTest`, `BalanceDtoTest`, `MpesaTest`, `UpdateInfoTest`. UI and
+`CallerDirectoryTest`, `FormatTest`, `BalanceDtoTest`, `MpesaTest`, `UpdateInfoTest`, `PhoneAndUsageTest`, `CustomerFiltersTest`, `CustomerLogsTest` (with `LogFiltersTest`). UI and
 real-API behaviour are checked by hand on a phone. Run
 `./gradlew :app:testDebugUnitTest :app:assembleDebug` with Android Studio's JDK. Android lint
 currently crashes on `MapScreen.kt` (an Accompanist lint-rule bug), so it is not run.

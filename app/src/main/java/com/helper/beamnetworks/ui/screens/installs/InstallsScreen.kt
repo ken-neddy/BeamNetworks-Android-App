@@ -357,7 +357,7 @@ fun InstallDetailScreen(onEdit: (Int) -> Unit, onMarkDone: (Int) -> Unit) {
             TwoColumns(
                 {
                     SecondaryButton("Call", {
-                        job.phone?.let { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:$it".toUri())) }
+                        job.phone?.let { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:${com.helper.beamnetworks.util.dialablePhone(it)}".toUri())) }
                     }, textColor = if (job.phone == null) BeamColors.TextMuted else BeamColors.Ink)
                 },
                 {

@@ -223,7 +223,7 @@ fun TicketDetailScreen() {
                 TwoColumns(
                     {
                         SecondaryButton("Call", {
-                            vm.phone(t)?.let { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:$it".toUri())) } ?: vm.toasts.show("No phone number for this customer")
+                            vm.phone(t)?.let { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:${com.helper.beamnetworks.util.dialablePhone(it)}".toUri())) } ?: vm.toasts.show("No phone number for this customer")
                         })
                     },
                     { SecondaryButton("Assign", { sheet = "assign" }) },

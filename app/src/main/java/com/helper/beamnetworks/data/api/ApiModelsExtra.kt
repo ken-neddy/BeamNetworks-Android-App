@@ -96,6 +96,7 @@ data class NotificationLogDto(
     val category: String? = null,
     val channel: String = "",
     val recipient: String = "",
+    @SerialName("pppoe_customer") val pppoeCustomer: Int? = null,
     @SerialName("customer_name") val customerName: String? = null,
     val status: String = "",
     val body: String = "",

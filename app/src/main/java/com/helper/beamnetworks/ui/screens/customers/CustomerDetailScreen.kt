@@ -3,6 +3,7 @@ package com.helper.beamnetworks.ui.screens.customers
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +71,7 @@ import com.helper.beamnetworks.ui.components.InitialsAvatar
 import com.helper.beamnetworks.ui.components.ListCard
 import com.helper.beamnetworks.ui.components.NavRow
 import com.helper.beamnetworks.ui.components.PillButton
+import com.helper.beamnetworks.ui.components.pressable
 import com.helper.beamnetworks.ui.components.PillTabOption
 import com.helper.beamnetworks.ui.components.PillTabs
 import com.helper.beamnetworks.ui.components.PrimaryButton
@@ -96,7 +98,16 @@ import com.helper.beamnetworks.util.parseMoney
 import com.helper.beamnetworks.util.relativeAge
 import com.helper.beamnetworks.util.shortDate
 import com.helper.beamnetworks.util.whenLabel
+import com.helper.beamnetworks.util.SessionSpan
+import com.helper.beamnetworks.util.UsageBar
+import com.helper.beamnetworks.util.UsageBuckets
+import com.helper.beamnetworks.util.UsageRange
+import com.helper.beamnetworks.util.zone
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -108,11 +119,11 @@ import java.io.File
 import java.time.LocalDate
 import java.util.Locale
 
-enum class CustomerTab(val label: String) { Overview("Overview"), Activity("Activity"), Billing("Billing"), Usage("Usage") }
+enum class CustomerTab(val label: String) { Overview("Overview"), Activity("Activity"), Logs("Logs"), Billing("Billing"), Usage("Usage"), Location("Location") }
 
 data class CustomerDetailUi(val customer: Customer? = null, val payments: List<Payment> = emptyList(), val loaded: Boolean = false)
 
-class CustomerDetailViewModel(private val app: AppContainer, handle: SavedStateHandle) : ViewModel() {
+class CustomerDetailViewModel(private val app: AppContainer, private val handle: SavedStateHandle) : ViewModel() {
     val id = handle.toRoute<CustomerDetailRoute>().id
 
     val ui = combine(app.customers.customers.state, app.payments.payments.state) { customers, payments ->
@@ -133,13 +144,21 @@ class CustomerDetailViewModel(private val app: AppContainer, handle: SavedStateH
         private set
     var activity by mutableStateOf<List<ActivityEventDto>?>(null)
         private set
-    var usage by mutableStateOf<List<UsagePointDto>?>(null)
+    var dailyUsage by mutableStateOf<List<UsagePointDto>?>(null)
+        private set
+    var sessionHistory by mutableStateOf<List<SessionDto>?>(null)
+        private set
+    var usageRange by mutableStateOf(UsageRange.Day30)
         private set
     var invoices by mutableStateOf<List<InvoiceFullDto>?>(null)
         private set
     var credits by mutableStateOf<List<CreditNoteDto>?>(null)
         private set
     var wallet by mutableStateOf<WalletDto?>(null)
+        private set
+    var logs by mutableStateOf<List<LogEntry>?>(null)
+        private set
+    var logsNote by mutableStateOf<String?>(null)
         private set
     var tabError by mutableStateOf<String?>(null)
         private set
@@ -151,6 +170,15 @@ class CustomerDetailViewModel(private val app: AppContainer, handle: SavedStateH
         app.payments.payments.ensureLoaded()
         app.customers.plans.ensureLoaded()
         loadOverview()
+        // The map picker hands its result back through this screen's saved state
+        viewModelScope.launch {
+            handle.getStateFlow<String?>("picked_location", null).collect { picked ->
+                if (picked != null) {
+                    handle["picked_location"] = null
+                    savePin(picked)
+                }
+            }
+        }
     }
 
     /** This customer's own confirmed payments (any date), newest first; null until loaded. */
@@ -185,7 +213,12 @@ class CustomerDetailViewModel(private val app: AppContainer, handle: SavedStateH
                 when (tab) {
                     CustomerTab.Overview -> loadOverview()
                     CustomerTab.Activity -> activity = apiCall { app.api.activityLog(customer = id, pageSize = 50) }.results
-                    CustomerTab.Usage -> usage = apiCall { app.api.usage(id) }
+                    CustomerTab.Logs -> loadLogs()
+                    CustomerTab.Usage -> {
+                        refreshUsageSessions()
+                        dailyUsage = apiCall { app.api.usage(id) }
+                    }
+                    CustomerTab.Location -> if (full == null) full = apiCall { app.api.customer(id) }
                     CustomerTab.Billing -> {
                         invoices = apiCall { app.api.customerInvoices(id) }.results
                         credits = runCatching { apiCall { app.api.creditNotes(id) }.results }.getOrNull()
@@ -292,6 +325,78 @@ class CustomerDetailViewModel(private val app: AppContainer, handle: SavedStateH
         session = null
     }
 
+    /** Saves the pin the map picker returned as "lat,lng". */
+    private fun savePin(picked: String) {
+        val (lat, lng) = picked.split(",").mapNotNull { it.trim().toDoubleOrNull() }.takeIf { it.size == 2 } ?: return
+        act("pin", "Location saved") {
+            apiCall { app.api.updateCustomer(id, CustomerUpdate(latitude = String.format(Locale.US, "%.6f", lat), longitude = String.format(Locale.US, "%.6f", lng))) }
+            refreshCustomer()
+        }
+    }
+
+    /** Gathers every source of customer history (each may fail on its own) into one timeline. */
+    private suspend fun loadLogs() = coroutineScope {
+        val customer = ui.value.customer
+        val failed = mutableListOf<String>()
+        fun <T> Result<List<T>>.orEmpty(source: String): List<T> = getOrElse { failed += source; emptyList() }
+        val activity = async { runCatching { apiCall { app.api.activityLog(customer = id, pageSize = 100) }.results } }
+        val payments = async { runCatching { apiCall { app.api.paymentRecords(customerType = "pppoe", customer = id, pageSize = 100) }.results } }
+        val messages = async {
+            runCatching { apiCall { app.api.notificationLogs(search = customer?.name, pageSize = 100) }.results.filter { it.pppoeCustomer == id } }
+        }
+        val invoices = async { runCatching { apiCall { app.api.customerInvoices(id) }.results } }
+        val credits = async { runCatching { apiCall { app.api.creditNotes(id) }.results } }
+        val tickets = async {
+            runCatching {
+                app.tickets.tickets.ensureLoaded()
+                val identity = customer?.identityId
+                val loaded = withTimeoutOrNull(10_000) { app.tickets.tickets.state.first { it.loaded } }
+                if (identity == null) emptyList() else loaded?.items.orEmpty().filter { it.identityId == identity }
+            }
+        }
+        val built = CustomerLogs.build(
+            activity.await().orEmpty("events"), payments.await().orEmpty("payments"), messages.await().orEmpty("messages"),
+            invoices.await().orEmpty("invoices"), credits.await().orEmpty("credits"), tickets.await().orEmpty("tickets"),
+        )
+        logsNote = if (failed.isEmpty()) null else "Couldn't load: ${failed.joinToString(", ")}. Switch tabs and back to retry."
+        logs = built
+    }
+
+    fun chooseUsageRange(range: UsageRange) {
+        usageRange = range
+        if (!range.daily) refreshUsageSessions()
+    }
+
+    /** Reloads the session list behind the short usage ranges; failures keep the last list. */
+    fun refreshUsageSessions() {
+        viewModelScope.launch {
+            runCatching { apiCall { app.api.sessionHistory(id) } }.getOrNull()?.let { list ->
+                // Only this customer's sessions, in case the filter is ignored
+                sessionHistory = list.filter { it.customer == null || it.customer == id }
+            }
+            if (sessionHistory == null && !usageRange.daily) sessionHistory = emptyList()
+        }
+    }
+
+    /** Bars for the selected range; null while the data it needs is loading. */
+    fun usageBars(): List<UsageBar>? {
+        val now = java.time.Instant.now()
+        val spans = sessionHistory.orEmpty().mapNotNull { s ->
+            val start = parseDateTime(s.startedAt)?.toInstant() ?: return@mapNotNull null
+            val end = parseDateTime(s.stoppedAt)?.toInstant()
+                ?: if (s.status == "active") now else start.plusSeconds(s.durationSeconds.coerceAtLeast(0))
+            // RADIUS counts from the router's side: bytes in = sent by the customer
+            SessionSpan(start, end, down = s.bytesOut, up = s.bytesIn, ip = s.framedIp?.ifBlank { null })
+        }
+        return if (usageRange.daily) {
+            val points = dailyUsage ?: return null
+            UsageBuckets.fromDaily(points.mapNotNull { p -> runCatching { LocalDate.parse(p.date) }.getOrNull()?.let { it to p.bytes } }, spans, usageRange, zone)
+        } else {
+            if (sessionHistory == null) return null
+            UsageBuckets.fromSessions(spans, usageRange, now)
+        }
+    }
+
     private suspend fun refreshCustomer() {
         app.customers.customers.refresh()
         full = runCatching { apiCall { app.api.customer(id) } }.getOrNull()
@@ -316,7 +421,7 @@ class CustomerDetailViewModel(private val app: AppContainer, handle: SavedStateH
 }
 
 @Composable
-fun CustomerDetailScreen(onRecordPayment: (Int) -> Unit, onRestore: (Int) -> Unit, onRaiseTicket: (Int) -> Unit) {
+fun CustomerDetailScreen(onRecordPayment: (Int) -> Unit, onRestore: (Int) -> Unit, onRaiseTicket: (Int) -> Unit, onPromptMpesa: (Int) -> Unit, onPickLocation: () -> Unit, onMessage: (Int) -> Unit) {
     val vm = containerViewModel { app, handle -> CustomerDetailViewModel(app, handle) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -328,11 +433,18 @@ fun CustomerDetailScreen(onRecordPayment: (Int) -> Unit, onRestore: (Int) -> Uni
         EmptyState(if (ui.loaded) "Customer not found" else "Loading…", if (ui.loaded) "They may have been archived." else "")
         return
     }
-    val call = { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:${customer.phone}".toUri())) }
+    val call = { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:${com.helper.beamnetworks.util.dialablePhone(customer.phone)}".toUri())) }
 
     LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp), modifier = Modifier.fillMaxSize()) {
         item { ProfileCard(customer) }
-        item { PrimaryButton("Record payment", { onRecordPayment(customer.id) }, Modifier.padding(top = 12.dp), height = 50.dp) }
+        item {
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { PrimaryButton("Record payment", { onRecordPayment(customer.id) }, height = 50.dp) }
+                if (customer.status != CustomerStatus.Archived) {
+                    Box(Modifier.weight(1f)) { GreenButton("Prompt M-Pesa", { onPromptMpesa(customer.id) }) }
+                }
+            }
+        }
         item {
             TwoColumns(
                 { SecondaryButton(if (vm.busy == "remind") "Sending…" else "Send reminder", { vm.sendReminder(customer) }) },
@@ -351,6 +463,7 @@ fun CustomerDetailScreen(onRecordPayment: (Int) -> Unit, onRestore: (Int) -> Uni
         item {
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { SecondaryButton("Call", call) }
+                Box(Modifier.weight(1f)) { SecondaryButton("Message", { onMessage(customer.id) }) }
                 Box(Modifier.weight(1f)) { SecondaryButton(if (vm.busy == "link") "…" else "Pay link", { vm.sharePayLink(context, customer) }) }
                 Box(Modifier.weight(1f)) { SecondaryButton("More", { sheet = "more" }, bold = true) }
             }
@@ -370,8 +483,10 @@ fun CustomerDetailScreen(onRecordPayment: (Int) -> Unit, onRestore: (Int) -> Uni
         when (tab) {
             CustomerTab.Overview -> overview(vm, customer, vm.paymentHistory ?: ui.payments, onRaiseTicket)
             CustomerTab.Activity -> activityTab(vm.activity)
+            CustomerTab.Logs -> logsTab(vm)
             CustomerTab.Billing -> billingTab(vm, context, onNewInvoice = { sheet = "invoice" }, onCredit = { sheet = "credit" })
-            CustomerTab.Usage -> usageTab(vm.usage)
+            CustomerTab.Usage -> usageTab(vm)
+            CustomerTab.Location -> locationTab(vm, customer, onPickLocation)
         }
         item { BottomSpacer() }
     }
@@ -461,7 +576,9 @@ private fun LazyListScope.overview(vm: CustomerDetailViewModel, customer: Custom
             )
             rows.forEachIndexed { i, (label, value) ->
                 if (label == "PPPoE password") {
-                    PasswordRow(value, showDivider = i < rows.lastIndex)
+                    PasswordRow(value, showDivider = i < rows.lastIndex) { vm.toasts.show("Password copied") }
+                } else if (label == "PPPoE username") {
+                    CopyRow(label, value, showDivider = i < rows.lastIndex) { vm.toasts.show("Username copied") }
                 } else {
                     InfoRow(label, value, showDivider = i < rows.lastIndex)
                 }
@@ -487,10 +604,59 @@ private fun LazyListScope.overview(vm: CustomerDetailViewModel, customer: Custom
     item { SecondaryButton("Raise a ticket", { onRaiseTicket(customer.id) }, Modifier.padding(top = 12.dp)) }
 }
 
+/** Info row with a "Copy" pill that puts [value] on the clipboard. */
 @Composable
-private fun PasswordRow(password: String, showDivider: Boolean) {
+private fun CopyRow(label: String, value: String, showDivider: Boolean, shownValue: String = value, onValueTap: (() -> Unit)? = null, onCopied: () -> Unit) {
+    val context = LocalContext.current
+    Column {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(label, style = BeamType.Small.copy(color = BeamColors.TextMuted))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                Text(
+                    shownValue,
+                    style = BeamType.SmallStrong.copy(color = if (onValueTap != null) BeamColors.Primary else BeamColors.Ink),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (onValueTap != null) Modifier.clickable(onClick = onValueTap).padding(vertical = 4.dp) else Modifier,
+                )
+            }
+            PillButton("Copy", Tones.Blue, BeamColors.PrimaryTintPressed, {
+                copyText(context, label, value)
+                onCopied()
+            })
+        }
+        if (showDivider) BeamDivider()
+    }
+}
+
+@Composable
+private fun PasswordRow(password: String, showDivider: Boolean, onCopied: () -> Unit) {
     var shown by rememberSaveable { mutableStateOf(false) }
-    InfoRow("PPPoE password", if (shown) password else "••••••••  Show", showDivider = showDivider, onClick = { shown = !shown })
+    CopyRow("PPPoE password", password, showDivider, shownValue = if (shown) password else "••••••••  Show", onValueTap = { shown = !shown }, onCopied = onCopied)
+}
+
+internal fun copyText(context: Context, label: String, value: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+}
+
+/** Full-width green action button, the same shape as [PrimaryButton]. */
+@Composable
+internal fun GreenButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, height: androidx.compose.ui.unit.Dp = 50.dp) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .pressable(
+                BeamShapes.Button,
+                if (enabled) BeamColors.Success else BeamColors.Success.copy(alpha = 0.5f),
+                androidx.compose.ui.graphics.Color(0xFF116B33),
+                onClick = if (enabled) onClick else null,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = BeamType.Button.copy(color = androidx.compose.ui.graphics.Color.White))
+    }
 }
 
 private fun LazyListScope.activityTab(events: List<ActivityEventDto>?) {
@@ -516,7 +682,7 @@ private fun LazyListScope.activityTab(events: List<ActivityEventDto>?) {
     }
 }
 
-private fun activityStyle(type: String): Pair<androidx.compose.ui.graphics.vector.ImageVector, TonePair> = when (type) {
+internal fun activityStyle(type: String): Pair<androidx.compose.ui.graphics.vector.ImageVector, TonePair> = when (type) {
     "payment" -> BeamIcons.Banknote to Tones.Green
     "online" -> BeamIcons.Activity to Tones.Green
     "offline" -> BeamIcons.Activity to Tones.Red
@@ -607,41 +773,6 @@ private fun invoiceTone(status: String): Pair<String, TonePair> = when (status) 
     "draft" -> "Draft" to Tones.Neutral
     "waived" -> "Waived" to Tones.Purple
     else -> status.replaceFirstChar { it.uppercase() } to Tones.Neutral
-}
-
-private fun LazyListScope.usageTab(usage: List<UsagePointDto>?) {
-    item {
-        BeamCard(modifier = Modifier.padding(top = 8.dp), shape = BeamShapes.CardLarge, padding = PaddingValues(16.dp)) {
-            if (usage == null) {
-                Text("Loading…", style = BeamType.Small.copy(color = BeamColors.TextMuted))
-                return@BeamCard
-            }
-            val total = usage.sumOf { it.bytes }
-            Text("Last 30 days", style = BeamType.Meta)
-            Text(bytes(total), style = BeamType.Stat)
-            val max = (usage.maxOfOrNull { it.bytes } ?: 0L).coerceAtLeast(1L)
-            Row(Modifier.fillMaxWidth().height(120.dp).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
-                usage.forEach { p ->
-                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height((p.bytes.toDouble() / max * 110).dp.coerceAtLeast(2.dp))
-                                .background(if (p.bytes > 0) BeamColors.Primary else BeamColors.Divider, RoundedCornerShape(2.dp)),
-                        )
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Text(usage.firstOrNull()?.date?.let { shortDate(runCatching { LocalDate.parse(it) }.getOrNull()) }.orEmpty(), style = BeamType.Meta, modifier = Modifier.weight(1f))
-                Text("Today", style = BeamType.Meta)
-            }
-            val busiest = usage.maxByOrNull { it.bytes }
-            if (busiest != null && busiest.bytes > 0) {
-                Text("Busiest day: ${shortDate(runCatching { LocalDate.parse(busiest.date) }.getOrNull())} · ${bytes(busiest.bytes)}", style = BeamType.Meta, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-    }
 }
 
 fun bytes(value: Long): String {
